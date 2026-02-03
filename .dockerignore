@@ -1,0 +1,78 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+.venv/
+*.egg-info/
+dist/
+build/
+
+# Airflow
+airflow.db
+airflow.cfg
+webserver_config.py
+logs/
+airflow-webserver.pid
+standalone_admin_password.txt
+
+# 数据文件
+data/raw/*
+data/processed/*
+data/staging/*
+data/test_output/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+!data/staging/.gitkeep
+
+# DataX
+datax/job/*.json
+!datax/job/example_*.json
+
+# 环境变量
+.env
+.env.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# 测试
+.pytest_cache/
+.coverage
+htmlcov/
+*.cover
+
+# Git
+.git/
+.gitignore
+.gitattributes
+
+# Docker
+docker-compose.override.yml
+
+# CI/CD
+.github/
+.gitlab-ci.yml
+.flow-ci.yaml
+
+# 文档
+docs/
+*.md
+!README.md
+
+# 测试输出
+test_output/
+data/test_output/
+tests/

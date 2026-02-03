@@ -1,0 +1,74 @@
+x-airflow-common:
+  &airflow-common
+  build: .
+  env_file:
+    - .env
+  environment:
+    &airflow-common-env
+    # Apache Airflow 3.x 配置
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    # 从 .env 文件读取数据库连接
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:-ckx4KCYUrdiU+qDeFs1UxRWr8eYWdw2EzGXkTN0QNTY=}
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'true'
+    AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+    # 使用 Airflow 3 Simple Auth Manager 固定密码配置
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: admin:ADMIN
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/config/passwords.json
+    AIRFLOW__API__SECRET_KEY: ${AIRFLOW__API__SECRET_KEY:-4f86782096789678967896789678967896789678967896789678967896789678}
+    DATAX_HOME: /opt/datax
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./logs:/opt/airflow/logs
+    - ./plugins:/opt/airflow/plugins
+    - ./datax:/opt/airflow/datax
+    - ./data:/opt/airflow/data
+    - ./config:/opt/airflow/config
+  user: "50000:0"
+  # 不再依赖本地 MySQL 容器，使用外部 MySQL
+
+services:
+  airflow-api-server:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "8099:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    healthcheck:
+      test: ["CMD", "airflow", "jobs", "check", "--job-type", "SchedulerJob", "--hostname", "$(hostname)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    restart: always
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    healthcheck:
+      test: ["CMD", "airflow", "jobs", "check", "--job-type", "DagProcessorJob", "--hostname", "$(hostname)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    restart: always
+
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        mkdir -p /opt/airflow/logs /opt/airflow/dags /opt/airflow/plugins
+        airflow db migrate
+        echo 'Database migration completed!'
+    environment:
+      <<: *airflow-common-env
+    restart: on-failure

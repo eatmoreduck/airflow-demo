@@ -1,0 +1,68 @@
+[project]
+name = "pd-etl"
+version = "0.1.0"
+description = "基于 Airflow 3.1.6 的 ETL 项目，支持从 MySQL 同步数据至阿里云 ADB 3.0"
+readme = "README.md"
+requires-python = ">=3.12"
+license = {text = "MIT"}
+authors = [
+    {name = "Your Name", email = "your.email@example.com"}
+]
+dependencies = [
+    # Airflow 3.1.6 核心及其标准 Provider
+    "apache-airflow==3.1.6",
+    "apache-airflow-providers-common-sql>=1.20.0",
+    "apache-airflow-providers-fab",  # Airflow 3 必须安装此包才能使用 UI 登录功能
+
+    # MySQL 相关：只保留 mysqlclient 驱动，性能和兼容性（针对 ADB 3.0）最强
+    "apache-airflow-providers-mysql>=6.0.0",
+    "mysqlclient>=2.2.6",
+
+    # 数据处理：ETL 过程中常用于清洗和分批写入
+    "pandas>=2.2.0",
+    "numpy>=1.26.0",
+
+    # 基础工具
+    "python-dotenv>=1.0.1",
+    "pydantic>=2.0.0",
+]
+
+[project.optional-dependencies]
+# 开发环境依赖：包含代码检查、测试和类型提示
+dev = [
+    "pytest>=8.0.0",
+    "pytest-cov>=6.0.0",
+    "ruff>=0.8.0",
+    "mypy>=1.10.0",
+    "black>=24.0.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# 代码规范配置
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W"]
+ignore = ["D"] # 忽略文档字符串检查，可根据需要开启
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = "test_*.py"
+
+[tool.mypy]
+python_version = "3.12"
+warn_return_any = true
+warn_unused_configs = true
+
+[[tool.uv.index]]
+name = "aliyun"
+url = "https://mirrors.aliyun.com/pypi/simple/"
+default = true  # 将其设为默认源

@@ -1,0 +1,69 @@
+{
+    "job": {
+        "setting": {
+            "speed": {
+                "channel": 3,
+                "byte": 1048576
+            },
+            "errorLimit": {
+                "record": 0,
+                "percentage": 0.02
+            }
+        },
+        "content": [
+            {
+                "reader": {
+                    "name": "mysqlreader",
+                    "parameter": {
+                        "username": "${MYSQL_SOURCE_USER}",
+                        "password": "${MYSQL_SOURCE_PASSWORD}",
+                        "column": [
+                            "id",
+                            "name",
+                            "email",
+                            "created_at",
+                            "updated_at"
+                        ],
+                        "splitPk": "id",
+                        "connection": [
+                            {
+                                "table": [
+                                    "users"
+                                ],
+                                "jdbcUrl": [
+                                    "jdbc:mysql://${MYSQL_SOURCE_HOST}:${MYSQL_SOURCE_PORT}/${MYSQL_SOURCE_DATABASE}?useUnicode=true&characterEncoding=utf8"
+                                ]
+                            }
+                        ]
+                    }
+                },
+                "writer": {
+                    "name": "mysqlwriter",
+                    "parameter": {
+                        "username": "${ADB_TARGET_USER}",
+                        "password": "${ADB_TARGET_PASSWORD}",
+                        "column": [
+                            "id",
+                            "name",
+                            "email",
+                            "created_at",
+                            "updated_at"
+                        ],
+                        "preSql": [
+                            "TRUNCATE TABLE users"
+                        ],
+                        "connection": [
+                            {
+                                "jdbcUrl": "jdbc:mysql://${ADB_TARGET_HOST}:${ADB_TARGET_PORT}/${ADB_TARGET_DATABASE}?useUnicode=true&characterEncoding=utf8",
+                                "table": [
+                                    "users"
+                                ]
+                            }
+                        ],
+                        "writeMode": "insert"
+                    }
+                }
+            }
+        ]
+    }
+}
