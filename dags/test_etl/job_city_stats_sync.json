@@ -1,0 +1,42 @@
+{
+    "job": {
+        "content": [
+            {
+                "reader": {
+                    "name": "mysqlreader",
+                    "parameter": {
+                        "connId": "rds-mysql",
+                        "column": ["window_start", "window_end", "city_name", "job_count"],
+                        "connection": [
+                            {
+                                "table": ["job_city_stats"]
+                            }
+                        ]
+                    }
+                },
+                "writer": {
+                    "name": "mysqlwriter",
+                    "parameter": {
+                        "connId": "test-db",
+                        "column": ["window_start", "window_end", "city_name", "job_count"],
+                        "writeMode": "replace",
+                        "connection": [
+                            {
+                                "table": ["job_city_stats"]
+                            }
+                        ]
+                    }
+                }
+            }
+        ],
+        "setting": {
+            "speed": {
+                "channel": 3
+            },
+            "errorLimit": {
+                "record": 0,
+                "percentage": 0.02
+            }
+        }
+    }
+}

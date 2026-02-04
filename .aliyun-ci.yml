@@ -1,0 +1,169 @@
+version: '1.0'
+name: pd-etl-deploy
+triggers:
+  push:
+    branches:
+      - main
+      - dev
+
+stages:
+  - name: check
+    jobs:
+      - job: check-rebuild
+        steps:
+          - step: check-files@1.0
+            with:
+              script: |
+                #!/bin/bash
+                # 检查是否需要重新构建镜像
+                REBUILD_FILES=("Dockerfile" "pyproject.toml" "uv.lock" "docker-compose.yml")
+                NEED_REBUILD=false
+                
+                echo "检查变更文件..."
+                CHANGED_FILES=$(git diff --name-only HEAD~1 HEAD)
+                echo "$CHANGED_FILES"
+                
+                for file in "${REBUILD_FILES[@]}"; do
+                  if echo "$CHANGED_FILES" | grep -q "^$file$"; then
+                    echo "✓ 检测到 $file 变更，需要重新构建镜像"
+                    NEED_REBUILD=true
+                    break
+                  fi
+                done
+                
+                if [ "$NEED_REBUILD" = false ]; then
+                  echo "✓ 无需重新构建镜像，仅同步 DAG 文件"
+                fi
+                
+                # 导出变量供后续步骤使用
+                echo "$NEED_REBUILD" > /tmp/need_rebuild.txt
+            artifacts:
+              - /tmp/need_rebuild.txt
+
+  - name: build
+    jobs:
+      - job: build-image
+        condition: cat /tmp/need_rebuild.txt | grep -q true
+        steps:
+          - step: docker-build@1.0
+            with:
+              registry: registry.cn-hangzhou.aliyuncs.com
+              image: your-namespace/pd-etl-airflow
+              tag: ${PIPELINE_ID}
+              dockerfile: Dockerfile
+              context: .
+              username: ${DOCKER_USERNAME}
+              password: ${DOCKER_PASSWORD}
+          - step: docker-push@1.0
+            with:
+              registry: registry.cn-hangzhou.aliyuncs.com
+              image: your-namespace/pd-etl-airflow
+              tags:
+                - ${PIPELINE_ID}
+                - latest
+
+  - name: deploy
+    jobs:
+      - job: deploy-to-server
+        # 使用阿里云主机组部署
+        deployment:
+          type: host_group
+          host_group: ${HOST_GROUP_NAME}  # 在控制台配置的主机组名称
+          # 通过标签或主机名筛选单台机器
+          filters:
+            - key: hostname  # 或者用 tag
+              value: ${TARGET_HOST}  # 目标主机名或标签值
+        steps:
+          - step: init-deploy@1.0
+            script: |
+              #!/bin/bash
+              set -e
+              
+              echo "检查是否首次部署..."
+              
+              # 检查部署目录是否存在
+              if [ ! -d "${DEPLOY_PATH}" ]; then
+                echo "首次部署，创建目录结构..."
+                mkdir -p ${DEPLOY_PATH}/{dags,logs,config,data}
+                
+                # 上传 .env 文件（需要提前在 Flow 中配置好环境变量内容）
+                cat > ${DEPLOY_PATH}/.env << 'EOF'
+              AIRFLOW__CORE__EXECUTOR=LocalExecutor
+              AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=${AIRFLOW_DB_CONN}
+              AIRFLOW__CORE__FERNET_KEY=${AIRFLOW_FERNET_KEY}
+              AIRFLOW__API__SECRET_KEY=${AIRFLOW_SECRET_KEY}
+              AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION=True
+              AIRFLOW__CORE__LOAD_EXAMPLES=False
+              DATAX_HOME=/opt/datax
+              EOF
+                
+                echo "✓ 首次部署初始化完成"
+              else
+                echo "✓ 已存在部署目录，跳过初始化"
+              fi
+          
+          - step: sync-files@1.0
+            script: |
+              #!/bin/bash
+              set -e
+              
+              echo "同步配置和代码文件..."
+              
+              # 同步 docker-compose.yml
+              rsync -avz docker-compose.yml ${DEPLOY_PATH}/
+              
+              # 同步 dags 目录
+              rsync -avz --delete \
+                --exclude '__pycache__' \
+                --exclude '*.pyc' \
+                --exclude '.git' \
+                dags/ ${DEPLOY_PATH}/dags/
+              
+              echo "✓ 文件同步完成"
+          
+          - step: start-or-restart@1.0
+            script: |
+              #!/bin/bash
+              set -e
+              
+              cd ${DEPLOY_PATH}
+              
+              # 检查容器是否运行
+              if docker-compose ps | grep -q "Up"; then
+                echo "检测到运行中的容器"
+                
+                # 检查是否需要重新构建镜像
+                if cat /tmp/need_rebuild.txt | grep -q true; then
+                  echo "镜像已更新，重启服务..."
+                  docker-compose pull
+                  docker-compose up -d --force-recreate
+                else
+                  echo "仅更新了 DAG，无需重启（Airflow 将自动重载）"
+                fi
+              else
+                echo "首次启动服务..."
+                docker-compose pull
+                docker-compose up -d
+                
+                # 等待服务启动
+                echo "等待 Airflow 初始化..."
+                sleep 30
+                
+                echo "✓ 服务启动完成"
+                echo "请访问 http://服务器IP:8080 配置 Connection"
+              fi
+              
+              # 健康检查
+              sleep 5
+              docker-compose ps
+              curl -f http://localhost:8080/health || echo "警告: 健康检查失败，请稍后重试"
+
+# 环境变量（在阿里云 Flow 控制台配置）
+# DOCKER_USERNAME - 阿里云镜像仓库用户名
+# DOCKER_PASSWORD - 阿里云镜像仓库密码
+# HOST_GROUP_NAME - 主机组名称（在控制台创建）
+# TARGET_HOST - 目标主机名或标签值（筛选单台机器）
+# DEPLOY_PATH - 部署路径（如 /data/pd-etl）
+# AIRFLOW_DB_CONN - Airflow 元数据库连接（首次部署需要）
+# AIRFLOW_FERNET_KEY - Airflow Fernet 密钥（首次部署需要）
+# AIRFLOW_SECRET_KEY - Airflow API Secret Key（首次部署需要）

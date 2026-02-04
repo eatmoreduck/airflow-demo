@@ -7,8 +7,10 @@
 - [前置要求](#前置要求)
 - [本地开发环境](#本地开发环境)
 - [Docker 部署](#docker-部署)
-- [生产环境部署](#生产环境部署)
-- [阿里云 CI/CD](#阿里云-cicd)
+- [阿里云 CI/CD 自动部署](#阿里云-cicd-自动部署)
+- [生产环境优化](#生产环境优化)
+- [监控和告警](#监控和告警)
+- [故障排查](#故障排查)
 
 ---
 
@@ -18,7 +20,7 @@
 
 1. **外部 MySQL 8.0+** - 用于 Airflow 元数据存储
 2. **MySQL 源库** - ETL 数据抽取来源
-3. **阿里云 ADB 3.0** - 目标数据仓库
+3. **MySQL 目标库** - 目标数据库（可与源库相同）
 
 ### 必需工具
 
@@ -117,11 +119,11 @@ docker-compose logs -f
 
 在 Web UI 中进入 **Admin > Connections**，创建以下连接：
 
-#### mysql_source
+#### rds-mysql（源数据库）
 
 | 字段 | 值 |
-|------|-----|
-| Conn Id | `mysql_source` |
+|------|----- |
+| Conn Id | `rds-mysql` |
 | Conn Type | MySQL |
 | Host | `${MYSQL_SOURCE_HOST}` |
 | Schema | `${MYSQL_SOURCE_DATABASE}` |
@@ -129,32 +131,46 @@ docker-compose logs -f
 | Password | `${MYSQL_SOURCE_PASSWORD}` |
 | Port | `3306` |
 
-#### adb_target
+#### test-db（目标数据库）
 
 | 字段 | 值 |
-|------|-----|
-| Conn Id | `adb_target` |
+|------|----- |
+| Conn Id | `test-db` |
 | Conn Type | MySQL |
-| Host | `${ADB_TARGET_HOST}` |
-| Schema | `${ADB_TARGET_DATABASE}` |
-| Login | `${ADB_TARGET_USER}` |
-| Password | `${ADB_TARGET_PASSWORD}` |
+| Host | `${MYSQL_TARGET_HOST}` |
+| Schema | `${MYSQL_TARGET_DATABASE}` |
+| Login | `${MYSQL_TARGET_USER}` |
+| Password | `${MYSQL_TARGET_PASSWORD}` |
 | Port | `3306` |
 
-### 4. 启用 DAG
+### 4. 清理示例 DAG（可选）
+
+如果 Airflow 显示了很多示例 DAG，批量删除：
+
+```bash
+# 进入容器
+docker exec -it pd-etl-airflow-api-server-1 bash
+
+# 批量删除示例 DAG
+for dag in $(airflow dags list | grep -E 'example|tutorial' | awk '{print $1}'); do
+  airflow dags delete -y $dag
+done
+```
+
+### 5. 启用和测试 DAG
 
 ```bash
 # 列出所有 DAG
 docker-compose exec airflow-api-server airflow dags list
 
-# 启用示例 DAG
-docker-compose exec airflow-api-server airflow dags unpause example_mysql_to_adb_etl
+# 启用业务 DAG
+docker-compose exec airflow-api-server airflow dags unpause job_city_stats_etl
 
 # 手动触发测试
-docker-compose exec airflow-api-server airflow dags trigger example_mysql_to_adb_etl
+docker-compose exec airflow-api-server airflow dags trigger job_city_stats_etl
 ```
 
-### 5. 常用运维命令
+### 6. 常用运维命令
 
 ```bash
 # 停止服务
@@ -182,9 +198,76 @@ docker-compose exec airflow-api-server airflow db clean
 
 ---
 
-## 生产环境部署
+## 阿里云 CI/CD 自动部署
 
-### 1. 安全配置
+项目包含阾里云 Flow 流水线配置文件：`.aliyun-ci.yml`
+
+### 配置步骤
+
+#### 1. 创建主机组
+
+- 登录阾里云「云效」→「Flow」→「主机组」
+- 添加部署目标服务器
+- 记录主机组名称和主机名
+
+#### 2. 配置环境变量
+
+在阾里云 Flow 控制台配置：
+
+| 变量名 | 说明 | 示例 |
+|--------|------|------|
+| `DOCKER_USERNAME` | 阾里云镜像仓库用户名 | `your-username` |
+| `DOCKER_PASSWORD` | 阾里云镜像仓库密码 | `your-password` |
+| `HOST_GROUP_NAME` | 主机组名称 | `pd-etl-hosts` |
+| `TARGET_HOST` | 目标主机名 | `airflow-prod-01` |
+| `DEPLOY_PATH` | 部署路径 | `/root/application/pd-etl` |
+| `AIRFLOW_DB_CONN` | Airflow 元数据库连接 | `mysql+pymysql://...` |
+| `AIRFLOW_FERNET_KEY` | Airflow Fernet 密钥 | `p-X_8_X_...` |
+| `AIRFLOW_SECRET_KEY` | Airflow API Secret Key | `4f867820...` |
+
+#### 3. 创建流水线
+
+- 关联阾里云 CodeUp 代码仓库
+- 选择 `.aliyun-ci.yml` 作为流水线配置
+- 保存并运行
+
+### 部署流程
+
+```
+代码 push → 检查文件变更 → 按需构建镜像 → 自动部署
+```
+
+**智能判断：**
+- 修改 DAG/Operator → 只同步文件（无需重启）
+- 修改 Dockerfile/依赖 → 重新构建镜像 + 重启服务
+
+### 首次部署
+
+直接 push 代码，流水线会自动：
+1. 检测是否首次部署
+2. 创建目录结构（`dags/`, `logs/`, `config/`, `data/`）
+3. 生成 `.env` 配置文件
+4. 拉取镜像并启动服务
+5. 等待 Airflow 初始化完成
+
+**首次部署后，需要手动配置 Connections（参考上文）**
+
+### 日常更新
+
+```bash
+# 修改 DAG 文件后，直接 push
+git add dags/
+git commit -m "update: 更新 ETL 逻辑"
+git push origin main
+
+# 流水线自动执行：
+# 1. 同步 dags/ 目录到服务器
+# 2. Airflow 自动重载 DAG（30s 内生效）
+```
+
+---
+
+## 生产环境优化
 
 ```bash
 # 生产环境必须修改的安全配置
@@ -200,7 +283,7 @@ AIRFLOW__SMTP__SMTP_USER=your_email@example.com
 AIRFLOW__SMTP__SMTP_PASSWORD=your_email_password
 ```
 
-### 2. 性能调优
+### 性能调优
 
 ```bash
 # DataX 并发配置
@@ -212,7 +295,7 @@ AIRFLOW__CELERY__WORKER_CONCURRENCY=16
 AIRFLOW__CELERY__WORKER_MAX_TASKS_PER_CHILD=100
 ```
 
-### 3. 资源限制
+### 资源限制
 
 在 `docker-compose.yml` 中添加资源限制：
 
@@ -281,7 +364,7 @@ services:
 
 访问 `http://localhost:8080/metrics` 查看 Prometheus 指标。
 
-### 2. 日志聚合
+### 日志聚合
 
 ```bash
 # 查看最近失败的任务
@@ -291,9 +374,9 @@ docker-compose exec airflow-api-server airflow dag list-failed-tasks
 docker-compose logs --no-log-prefix > airflow.log
 ```
 
-### 3. 告警配置
+### 告警配置
 
-在 DAG 中添加失败通知（参考 `dags/example_etl_dag.py` 中的 `task_failure_callback`）。
+在 DAG 中添加失败通知（参考 `dags/test_etl/job_city_stats_etl.py` 中的 `task_failure_callback`）。
 
 ---
 
@@ -318,20 +401,29 @@ docker-compose logs airflow-api-server
 docker-compose exec airflow-api-server ls -la /opt/airflow/dags/
 
 # 检查 DAG 语法
-docker-compose exec airflow-api-server python -m py_compile /opt/airflow/dags/example_etl_dag.py
+docker-compose exec airflow-api-server python -m py_compile /opt/airflow/dags/test_etl/job_city_stats_etl.py
 
 # 重新加载
 docker-compose restart airflow-dag-processor
 ```
 
-### 问题 3: DataX 执行失败
+### 问题 3: 示例 DAG 太多
 
 ```bash
-# 检查 DataX 配置
-docker-compose exec airflow-api-server cat /opt/airflow/datax/job/generated_config.json
+# 批量删除示例 DAG
+docker exec -it pd-etl-airflow-api-server-1 bash
+for dag in $(airflow dags list | grep -E 'example|tutorial' | awk '{print $1}'); do
+  airflow dags delete -y $dag
+done
+```
 
-# 手动执行 DataX 测试
-docker-compose exec airflow-api-server python /opt/datax/bin/datax.py /opt/airflow/datax/job/generated_config.json
+### 问题 4: DataX 执行失败
+
+```bash
+# 检查 DataX 配置（JSON 配置文件在 dags 目录下）
+docker-compose exec airflow-api-server cat /opt/airflow/dags/test_etl/job_city_stats_sync.json
+
+# DataxOperator 会自动填充连接参数，检查 Connection 配置是否正确
 ```
 
 ---

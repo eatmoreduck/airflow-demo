@@ -273,7 +273,7 @@ with DAG(
     # 注意：配置文件路径通过 XCom 传递，不会在日志中显示完整内容
     run_datax = BashOperator(
         task_id='run_datax_sync',
-        bash_command='python {{ var.value.DATAX_HOME }}/bin/datax.py "{{ ti.xcom_pull(task_ids=\'generate_datax_config\') }}"',
+        bash_command='python $DATAX_HOME/bin/datax.py "{{ ti.xcom_pull(task_ids=\'generate_datax_config\') }}"',
     )
 
     # 任务 3: 验证数据

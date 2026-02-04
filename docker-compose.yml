@@ -7,6 +7,8 @@ x-airflow-common:
     &airflow-common-env
     # Apache Airflow 3.x 配置
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    # Execution API Server 地址（LocalExecutor worker 用于连接 API Server）
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-api-server:8080/execution/
     # 从 .env 文件读取数据库连接
     AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:-ckx4KCYUrdiU+qDeFs1UxRWr8eYWdw2EzGXkTN0QNTY=}
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'true'
@@ -15,12 +17,12 @@ x-airflow-common:
     AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: admin:ADMIN
     AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/config/passwords.json
     AIRFLOW__API__SECRET_KEY: ${AIRFLOW__API__SECRET_KEY:-4f86782096789678967896789678967896789678967896789678967896789678}
+    # JWT 签名密钥（所有服务必须一致）
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW__API_AUTH__JWT_SECRET:-G28SNmeces_cHd2XhkO1aQbcdefghijk}
     DATAX_HOME: /opt/datax
   volumes:
     - ./dags:/opt/airflow/dags
     - ./logs:/opt/airflow/logs
-    - ./plugins:/opt/airflow/plugins
-    - ./datax:/opt/airflow/datax
     - ./data:/opt/airflow/data
     - ./config:/opt/airflow/config
   user: "50000:0"
@@ -37,27 +39,29 @@ services:
       interval: 30s
       timeout: 10s
       retries: 5
-      start_period: 30s
+      start_period: 60s
     restart: always
 
   airflow-scheduler:
     <<: *airflow-common
     command: scheduler
     healthcheck:
-      test: ["CMD", "airflow", "jobs", "check", "--job-type", "SchedulerJob", "--hostname", "$(hostname)"]
+      test: ["CMD-SHELL", "airflow jobs check --job-type SchedulerJob --hostname $$(hostname)"]
       interval: 30s
       timeout: 10s
       retries: 5
+      start_period: 60s
     restart: always
 
   airflow-dag-processor:
     <<: *airflow-common
     command: dag-processor
     healthcheck:
-      test: ["CMD", "airflow", "jobs", "check", "--job-type", "DagProcessorJob", "--hostname", "$(hostname)"]
+      test: ["CMD-SHELL", "airflow jobs check --job-type DagProcessorJob --hostname $$(hostname)"]
       interval: 30s
       timeout: 10s
       retries: 5
+      start_period: 60s
     restart: always
 
   airflow-init:
@@ -66,7 +70,7 @@ services:
     command:
       - -c
       - |
-        mkdir -p /opt/airflow/logs /opt/airflow/dags /opt/airflow/plugins
+        mkdir -p /opt/airflow/logs /opt/airflow/dags
         airflow db migrate
         echo 'Database migration completed!'
     environment:

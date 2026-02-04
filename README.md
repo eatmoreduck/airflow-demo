@@ -1,6 +1,6 @@
 # pd-etl
 
-基于 Apache Airflow 3.1.6 的 ETL 项目，支持 MySQL 8.0 到阿里云 ADB 3.0 的数据同步。
+基于 Apache Airflow 3.1.6 的 ETL 项目，支持 MySQL 数据同步和 DataX 集成。
 
 ## 项目特性
 
@@ -9,38 +9,40 @@
 - 📦 使用 **uv** 进行包管理（快速、现代化）
 - 🔄 集成 **DataX** 用于高效数据抽取和加载
 - 🐳 完整的 **Docker** 支持
-- 🗄️ 支持 **MySQL 8.0** 到 **阿里云 ADB 3.0** 数据同步
+- 🗄️ 支持 **MySQL** 数据同步（MySQL → MySQL）
 - 🔌 使用外部 MySQL 实例存储 Airflow 元数据
+- 🚀 支持阾里云 CI/CD 自动部署
 
 ## 项目结构
 
 ```
 pd-etl/
-├── dags/                   # Airflow DAG 定义
-│   └── example_etl_dag.py  # 示例 ETL DAG
-├── plugins/                # Airflow 自定义插件
-├── datax/                  # DataX 配置
-│   ├── job/                # DataX 任务配置文件
-│   │   └── example_mysql_to_adb.json
-│   └── conf/               # DataX 自定义配置
-├── data/                   # 数据目录
-│   ├── raw/                # 原始数据
-│   ├── processed/          # 处理后的数据
-│   └── staging/            # 临时数据
-├── logs/                   # Airflow 日志
-├── tests/                  # 测试文件
-├── config/                 # 配置文件
-├── pyproject.toml          # Python 项目配置（uv）
-├── .env.example            # 环境变量示例
-├── Dockerfile              # Docker 镜像定义
-└── docker-compose.yml      # Docker Compose 配置
+├── dags/                      # Airflow DAG 定义
+│   ├── operators/             # 自定义 Operators
+│   │   ├── __init__.py
+│   │   └── datax_operator.py  # DataX Operator（支持 connId 自动填充）
+│   └── test_etl/              # 业务 DAG
+│       ├── job_city_stats_etl.py       # 城市统计 ETL
+│       └── job_city_stats_sync.json    # DataX 配置
+├── tests/                     # 测试文件
+│   ├── debug_dag.py           # DAG 本地调试脚本
+│   └── conftest.py            # Pytest 配置
+├── logs/                      # Airflow 日志
+├── config/                    # 配置文件
+├── docs/                      # 文档
+│   └── DEPLOYMENT.md         # 部署指南
+├── pyproject.toml             # Python 项目配置
+├── .env.example               # 环境变量示例
+├── .aliyun-ci.yml             # 阾里云 CI/CD 配置
+├── Dockerfile                 # Docker 镜像定义
+└── docker-compose.yml         # Docker Compose 配置
 ```
 
 ## 快速开始
 
 ### 前置要求
 
-- Docker 和 Docker Compose
+- Docker 20.10+ 和 Docker Compose 2.0+
 - **外部 MySQL 8.0 实例**（用于 Airflow 元数据库）
 - Python 3.12（本地开发）
 - uv 包管理器（本地开发）
@@ -64,9 +66,9 @@ cp .env.example .env
 
 # 编辑 .env 文件，配置数据库连接信息
 # 必须配置项：
-# - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN : Airflow 元数据库连接
-# - MYSQL_SOURCE_*                       : ETL 源库配置
-# - ADB_TARGET_*                         : 阿里云 ADB 目标库配置
+# - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN  : Airflow 元数据库连接
+# - AIRFLOW__CORE__FERNET_KEY            : 加密密钥
+# - AIRFLOW__API__SECRET_KEY             : API 密钥
 ```
 
 示例 `.env` 配置：
@@ -75,19 +77,9 @@ cp .env.example .env
 # Airflow 元数据库（你的外部 MySQL）
 AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=mysql+pymysql://airflow:your_password@your-mysql-host:3306/airflow
 
-# ETL 源库配置
-MYSQL_SOURCE_HOST=your-source-mysql-host
-MYSQL_SOURCE_PORT=3306
-MYSQL_SOURCE_DATABASE=source_db
-MYSQL_SOURCE_USER=source_user
-MYSQL_SOURCE_PASSWORD=source_password
-
-# ADB 目标库配置
-ADB_TARGET_HOST=your-adb-instance.ads.aliyuncs.com
-ADB_TARGET_PORT=3306
-ADB_TARGET_DATABASE=target_db
-ADB_TARGET_USER=adb_user
-ADB_TARGET_PASSWORD=adb_password
+# Airflow 安全密钥（生产环境必须修改）
+AIRFLOW__CORE__FERNET_KEY=p-X_8_X_8X_8X8X8X8X8X8X8X8X8X8X8X8X8X8X8X8X8X8=
+AIRFLOW__API__SECRET_KEY=4f86782096789678967896789678967896789678967896789678967896789678
 ```
 
 ### 3. 使用 Docker Compose 启动
@@ -111,12 +103,12 @@ docker-compose logs -f
 - 用户名: `admin`
 - 密码: `admin`
 
-### 5. 配置 Airflow 连接
+### 5. 配置 Airflow Connections
 
-在 Airflow Web UI 中配置 ETL 数据库连接：
+在 Airflow Web UI 中配置数据库连接（**Admin > Connections**）：
 
-**MySQL 源库连接 (mysql_source):**
-- Conn Id: `mysql_source`
+**rds-mysql（源数据库）**
+- Conn Id: `rds-mysql`
 - Conn Type: MySQL
 - Host: 你的 MySQL 源库主机地址
 - Schema: 源数据库名
@@ -124,10 +116,10 @@ docker-compose logs -f
 - Password: 密码
 - Port: 3306
 
-**ADB 目标库连接 (adb_target):**
-- Conn Id: `adb_target`
+**test-db（目标数据库）**
+- Conn Id: `test-db`
 - Conn Type: MySQL
-- Host: 你的 ADB 实例地址
+- Host: 你的 MySQL 目标库主机地址
 - Schema: 目标数据库名
 - Login: 用户名
 - Password: 密码
@@ -157,42 +149,68 @@ uv pip install -e ".[dev]"
 ### 运行测试
 
 ```bash
+# 运行所有测试
 pytest
+
+# 本地调试 DAG（不依赖 Docker）
+python tests/debug_dag.py aggregate  # 测试聚合函数
+python tests/debug_dag.py datax      # 测试 DataX 配置
+python tests/debug_dag.py mock       # Mock 模式
 ```
 
 ## 使用 DataX
 
-### DataX 配置文件
+### DataxOperator （推荐）
 
-DataX 配置文件位于 `datax/job/` 目录下。示例配置见 `example_mysql_to_adb.json`。
-
-### 手动执行 DataX 任务
-
-```bash
-# 在 Docker 容器中执行
-docker-compose exec airflow-api-server python /opt/datax/bin/datax.py /opt/airflow/datax/job/example_mysql_to_adb.json
-```
-
-### 在 Airflow DAG 中使用 DataX
-
-参考 `dags/example_etl_dag.py` 中的示例，使用 BashOperator 调用 DataX：
+项目封装了 `DataxOperator`，支持通过 `connId` 自动填充连接参数：
 
 ```python
-run_datax = BashOperator(
+from operators.datax_operator import DataxOperator
+
+# DataX 配置文件（相对路径）
+run_datax = DataxOperator(
     task_id='run_datax_sync',
-    bash_command='python ${DATAX_HOME}/bin/datax.py /opt/airflow/datax/job/your_config.json',
+    json_config='job_city_stats_sync.json',  # 与 DAG 同目录
 )
+```
+
+### DataX 配置文件
+
+JSON 配置中使用 `connId` 字段，自动从 Airflow Connection 填充：
+
+```json
+{
+  "job": {
+    "content": [{
+      "reader": {
+        "name": "mysqlreader",
+        "parameter": {
+          "connId": "rds-mysql",
+          "column": ["*"],
+          "connection": [{"table": ["jobs"]}]
+        }
+      },
+      "writer": {
+        "name": "mysqlwriter",
+        "parameter": {
+          "connId": "test-db",
+          "column": ["*"],
+          "connection": [{"table": ["jobs"]}]
+        }
+      }
+    }]
+  }
+}
 ```
 
 ## 示例 DAG 说明
 
-`example_etl_dag.py` 演示了完整的 ETL 流程：
+`test_etl/job_city_stats_etl.py` 演示了完整的 ETL 流程：
 
-1. **generate_datax_config** - 动态生成 DataX 配置文件
-2. **run_datax_sync** - 执行 DataX 数据同步
-3. **validate_data** - 验证数据同步结果
+1. **aggregate_job_stats** - 从源表聚合统计数据，写入中间表
+2. **run_datax_sync** - 使用 DataxOperator 将中间表同步到目标库
 
-任务依赖关系: `generate_datax_config >> run_datax_sync >> validate_data`
+任务依赖关系: `aggregate_job_stats >> run_datax_sync`
 
 ## 常用命令
 
@@ -216,7 +234,7 @@ docker-compose exec airflow-api-server bash
 
 # 执行 Airflow 命令
 docker-compose exec airflow-api-server airflow dags list
-docker-compose exec airflow-api-server airflow tasks test example_mysql_to_adb_etl generate_datax_config 2024-01-01
+docker-compose exec airflow-api-server airflow dags trigger job_city_stats_etl
 ```
 
 ## 技术栈
@@ -226,18 +244,27 @@ docker-compose exec airflow-api-server airflow tasks test example_mysql_to_adb_e
 - **包管理**: uv
 - **Python 版本**: 3.12
 - **容器化**: Docker + Docker Compose
-- **源数据库**: MySQL 8.0
-- **目标数据库**: 阿里云 ADB 3.0
+- **数据库**: MySQL 8.0
 - **数据处理**: Pandas, NumPy
+
+## CI/CD
+
+项目支持阾里云 Flow 自动部署，配置文件：`.aliyun-ci.yml`
+
+- 智能检测文件变更，按需构建镜像
+- 修改 DAG/Operator 只同步文件，无需重启
+- 首次部署自动初始化目录和配置
+
+详见: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
 
 ## 注意事项
 
 1. **外部 MySQL**: 需要自行准备 MySQL 8.0 实例用于 Airflow 元数据存储
 2. **网络连通**: 确保 Docker 容器能访问你的外部 MySQL、源库和目标库
-3. **ADB 兼容性**: ADB 3.0 兼容 MySQL 协议，可使用 MySQL 连接器
-4. **DataX 配置**: 根据实际表结构修改 DataX 配置文件
-5. **性能调优**: 可通过调整 DataX 的 `channel` 参数优化性能
-6. **安全**: 生产环境请修改默认密码和 Fernet Key
+3. **DataX 配置**: 根据实际表结构修改 DataX 配置文件
+4. **性能调优**: 可通过调整 DataX 的 `channel` 参数优化性能
+5. **安全**: 生产环境请修改默认密码和 Fernet Key
+6. **示例 DAG**: 首次启动后建议批量删除示例 DAG（参考文档）
 
 ## 下一步
 
