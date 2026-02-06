@@ -4,7 +4,9 @@
 -- 主键: dwd_id (自增), 唯一索引: (id, app_tag)
 -- 策略: INSERT IGNORE (重复跳过) 或 ON DUPLICATE KEY UPDATE
 
-INSERT INTO tmp.dwd_loan_order (
+-- 使用 REPLACE INTO 代替 INSERT ... ON DUPLICATE KEY UPDATE
+-- REPLACE = DELETE + INSERT，自动处理重复键
+REPLACE INTO tmp.dwd_loan_order (
     id, app_tag,
     device_id, device_detail, device_ip, user_phone,
     max_loanable_amount, order_number, user_id, product_id, status,
@@ -86,7 +88,4 @@ SELECT
     manual_approval_required, risk_final_task_id, sms_batch_id,
     gid, client_real_ip
 FROM ods.pd_core_ad_04_loan_order
-WHERE create_time >= '{{ data_interval_start }}' AND create_time < '{{ data_interval_end }}'
-
-ON DUPLICATE KEY UPDATE
-    update_time = VALUES(update_time);
+WHERE create_time >= '{{ data_interval_start }}' AND create_time < '{{ data_interval_end }}';

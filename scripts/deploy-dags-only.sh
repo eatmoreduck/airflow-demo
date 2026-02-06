@@ -10,7 +10,7 @@ tar -xzf ${PKG} -C ${TMP}
 rm -rf ${DAGS_DIR}/*
 cp -r ${TMP}/* ${DAGS_DIR}/
 chown -R 50000:0 ${DAGS_DIR}
-chmod -R 755 ${DAGS_DIR}
+chmod -R 775 ${DAGS_DIR}
 rm -rf ${TMP}
 
 echo "✓ Done"
