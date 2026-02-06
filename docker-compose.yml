@@ -1,7 +1,7 @@
 x-airflow-common:
   &airflow-common
   # 生产环境使用远程镜像，本地开发可以用 build: .
-  image: ${IMAGE_TAG:-registry-intl.ap-southeast-1.aliyuncs.com/yemi-tech/pd-etl:latest}
+  image: ${IMAGE_TAG:-registry-intl.ap-southeast-1.aliyuncs.com/yemi-tech/airflow:latest}
   env_file:
     - .env
   environment:
