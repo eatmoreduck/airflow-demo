@@ -258,3 +258,9 @@ DataX 配置文件（JSON 格式）位于 `datax/job/` 目录：
 6. **环境变量**：生产环境必须修改 `AIRFLOW__CORE__FERNET_KEY`
 7. **XCom 使用**：DAG 任务间通过 XCom 传递数据（如配置文件路径），使用 `{{ ti.xcom_pull(...) }}` 模板
 8. **错误处理**：DAG 中已配置重试机制（`retries=1, retry_delay=5min`），可根据需求调整
+
+## ODS层的库和app_tag 对应关系
+pd_core_ad_01  Safe Mkopo
+pd_core_ad_02  Flash Mkopo
+pd_core_ad_03  Pesa Hello
+pd_core_ad_04  Pesa Rahisi 

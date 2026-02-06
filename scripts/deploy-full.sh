@@ -40,7 +40,12 @@ echo "=========================================="
 # ================================
 echo "步骤 1/6：创建目录结构..."
 mkdir -p ${DEPLOY_PATH}/{dags,logs,config,data}
-echo "✓ 目录创建完成"
+
+# 修复所有目录权限（airflow 用户 UID=50000）
+echo "修复目录权限..."
+chown -R 50000:0 ${DEPLOY_PATH}
+chmod -R 775 ${DEPLOY_PATH}
+echo "✓ 目录创建完成，权限已修复"
 
 # ================================
 # 步骤 2：创建密码文件
@@ -147,7 +152,7 @@ AIRFLOW__CORE__EXECUTOR=LocalExecutor
 # AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=mysql+pymysql://airflow:**!!!airflow2026!!!**@192.168.5.175:3306/airflow
 
 # 线上环境
-AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=mysql+pymysql://airflow_rw:Fhe2R5WafLa_pt3@rm-gs51qx587j46wrs08.mysql.singapore.rds.aliyuncs.com:3306/pd_airflow?charset=utf8mb4
+AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=mysql+pymysql://airflow_rw:Fhe2R5WafLa_pt3@rm-gs51qx587j46wrs08.mysql.singapore.rds.aliyuncs.com:3306/pd_airflow?charset=utf8mb4&init_command=SET+SESSION+sql_mode%3D%27ONLY_FULL_GROUP_BY%2CSTRICT_TRANS_TABLES%2CERROR_FOR_DIVISION_BY_ZERO%2CNO_ENGINE_SUBSTITUTION%27
 
 # ========================================
 # 安全密钥配置（必须配置！）
@@ -192,6 +197,12 @@ echo "✓ 镜像拉取完成"
 # 步骤 6：启动服务
 # ================================
 echo "步骤 6/6：启动服务..."
+
+# 启动前再次确保权限正确
+echo "最后检查权限..."
+chown -R 50000:0 ${DEPLOY_PATH}
+chmod -R 775 ${DEPLOY_PATH}
+
 docker compose down
 docker compose up -d
 
